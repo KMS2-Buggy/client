@@ -1,0 +1,51 @@
+name: Publish client 3.1.4 skin fixes
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/client-3.1.4.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: client-3.1.4
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Reproduce verified XML pair
+        run: |
+          mkdir -p base patch release
+          gh release download client-v3.1.3 -p 'Data__Xml.m2?' --dir base
+          mv base/Data__Xml.m2d base/Xml.m2d
+          mv base/Data__Xml.m2h base/Xml.m2h
+          echo '430b36ad76bd15aaf2f5b6e56e34ea3582eb6dc3def6cfaae3029876a6f3e121  base/Xml.m2d' | sha256sum -c
+          echo '3ae2b8e27fd8906f10f60dc5d8df0594f9cf76523057d427de2d2b16b93657cd  base/Xml.m2h' | sha256sum -c
+          cat tools/client-3.1.4/chunk-* > patch.zip
+          unzip -q patch.zip -d patch
+          npm install --no-save --ignore-scripts maple2-file@1.1.3
+          NODE_PATH="$PWD/node_modules" node tools/client-3.1.4/pack.cjs
+          echo '8f722b6d1085e8d73f51dfada1ef8b38d6acc617991f275afd2d7138e69e883e  release/Data__Xml.m2d' | sha256sum -c
+          echo 'c5d0e46a254fdc70f7209beb2055a8715e9c8fc02b3f9f92f2b305e9a28c82fa  release/Data__Xml.m2h' | sha256sum -c
+      - name: Publish release and launcher manifest
+        run: |
+          python3 tools/client-3.1.4/publish.py
+          if ! gh release view client-v3.1.4 >/dev/null 2>&1; then
+            gh release create client-v3.1.4 --target "$GITHUB_SHA" --title 'Client 3.1.4' --notes 'Restored 504 missing skin definitions and preview presets. Updated Heart Bunny Doll models and Korean strings.' --draft
+          fi
+          gh release upload client-v3.1.4 release/Data__Xml.m2d release/Data__Xml.m2h manifests/client-3.1.4.json --clobber
+          gh release edit client-v3.1.4 --draft=false --latest
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add latest.json manifests/client-3.1.4.json
+          git commit -m 'Publish client 3.1.4 launcher manifest'
+          git push origin HEAD:main
