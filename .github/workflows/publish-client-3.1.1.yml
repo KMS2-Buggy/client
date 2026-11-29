@@ -1,0 +1,29 @@
+name: Publish client 3.1.1
+on:
+  push:
+    branches: [release/client-v3.1.1]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Copy and verify the Korean XML pair
+        run: |
+          set -euo pipefail
+          url=https://github.com/buggywhiletrue/Xml/releases/download/v1.0.0
+          curl -fLsS --retry 3 "$url/Xml.m2d" -o Data__Xml.m2d
+          curl -fLsS --retry 3 "$url/Xml.m2h" -o Data__Xml.m2h
+          printf '%s\n' '1cea8670cc4b47d16eba06557d39b0b60d5e84971be976ee608cc1865b031423  Data__Xml.m2d' '3e6b017a484ec7d7c18c30186808b56110e852620b7f4d6dcf6bc61027237257  Data__Xml.m2h' > expected.sha256
+          sha256sum -c expected.sha256
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=client-v3.1.1
+          gh release create "$tag" Data__Xml.m2d Data__Xml.m2h --repo "$GITHUB_REPOSITORY" --draft --target 4dd9cfdb1797e616811d8ea86f7ddadde1954dcc --title 'MS2 Client 3.1.1' --notes '한국어 데이터 연동 XML v1.0.0 적용. 기존 설치는 런처에서 자동 업데이트하세요.'
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'Data__Xml.m2?' --dir verified
+          (cd verified && sha256sum -c ../expected.sha256)
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
