@@ -1,0 +1,48 @@
+name: Publish client 3.0.2 XML update
+on:
+  push:
+    branches: [release/client-v3.0.2]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      CLIENT_REPO: buggywhiletrue/client
+      BASE_COMMIT: e75da7d57562e369a76204a8f8b9cb2d94ad7949
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rebuild and verify both archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd .release-tools
+          npm ci --ignore-scripts --no-audit --no-fund
+          mkdir -p input output
+          base="https://github.com/$CLIENT_REPO/releases/download/client-v3.0.1"
+          curl -fsSL --retry 3 "$base/Data__Xml.m2d" -o input/Xml.m2d
+          curl -fsSL --retry 3 "$base/Data__Xml.m2h" -o input/Xml.m2h
+          printf '%s\n' '2df0b2e411da0d0336709e0dec1d4a40438c5ed55af48e3f86d896bdbee0805d  input/Xml.m2d' '96e5cb47fb8481afc5b4212a0398374132e854a29db5ae205a4e1c7647c6cd34  input/Xml.m2h' | sha256sum --check
+          node pack-codi.cjs pack input/Xml.m2d output/Xml.m2d
+          node pack-codi.cjs verify input/Xml.m2d output/Xml.m2d
+          mv output/Xml.m2d output/Data__Xml.m2d
+          mv output/Xml.m2h output/Data__Xml.m2h
+          printf '%s\n' 'f7118e47fd15bcb2df55a8639a025242346d5cec9484cc8b0c2ae7b0546ef2d4  Data__Xml.m2d' 'c30d0fab15528e55c4a9b9c7b18549ddce5e9d0ba593c0f167175b137879c0c9  Data__Xml.m2h' > expected.sha256
+          (cd output && sha256sum --check ../expected.sha256)
+      - name: Upload and verify the release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd .release-tools
+          tag=client-v3.0.2
+          gh release create "$tag" output/Data__Xml.m2d output/Data__Xml.m2h --repo "$CLIENT_REPO" --draft --target "$BASE_COMMIT" --title 'MS2 Client 3.0.2' --notes '커스텀 색상 및 코디 탭 지원. 기존 설치에서는 런처 자동 업데이트를 사용하세요.'
+          gh release download "$tag" --repo "$CLIENT_REPO" --pattern 'Data__Xml.m2?' --dir verified
+          (cd verified && sha256sum --check ../expected.sha256)
+          gh release edit "$tag" --repo "$CLIENT_REPO" --draft=false --latest
