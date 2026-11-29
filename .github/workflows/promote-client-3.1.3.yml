@@ -1,0 +1,61 @@
+name: Promote client 3.1.3 after S4 verification
+on:
+  workflow_dispatch:
+    inputs:
+      s4_verified:
+        description: "S4 XML pair installed, metadata ingest completed, server restarted and tested"
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: client-3.1.3
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: inputs.s4_verified == true
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download staged release and verify manifest and assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download client-v3.1.3 --repo buggywhiletrue/client --dir _stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $current = Get-Content latest.json -Raw | ConvertFrom-Json
+          if ($current.clientVersion -ne '3.1.2') { throw 'Unexpected current client version' }
+          $next = Get-Content _stage/staged-latest.json -Raw | ConvertFrom-Json
+          $manifest = Get-Content _stage/client-3.1.3.json -Raw | ConvertFrom-Json
+          if ($next.clientVersion -ne '3.1.3' -or $manifest.clientVersion -ne '3.1.3') { throw 'Wrong staged version' }
+          if ((Get-FileHash _stage/client-3.1.3.json -Algorithm SHA256).Hash -ne $next.manifest.sha256 -or (Get-Item _stage/client-3.1.3.json).Length -ne $next.manifest.size) { throw 'Manifest integrity failure' }
+          foreach ($ext in @('m2d','m2h')) {
+            $entry = @($manifest.files | Where-Object { $_.path -eq "Data/Xml.$ext" })
+            if ($entry.Count -ne 1) { throw 'Missing XML manifest entry' }
+            $asset = "_stage/Data__Xml.$ext"
+            if ((Get-FileHash $asset -Algorithm SHA256).Hash -ne $entry[0].sha256 -or (Get-Item $asset).Length -ne $entry[0].size) { throw "XML integrity failure: $ext" }
+          }
+          Copy-Item _stage/client-3.1.3.json manifests/client-3.1.3.json
+          Copy-Item _stage/staged-latest.json latest.json -Force
+      - name: Promote release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit client-v3.1.3 --repo buggywhiletrue/client --prerelease=false --latest --title "Client 3.1.3"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Update launcher manifest
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- latest.json manifests/client-3.1.3.json
+          git commit -m "Publish client 3.1.3 after S4 verification"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

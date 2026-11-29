@@ -1,0 +1,65 @@
+name: Stage client 3.1.3 XML for S4
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/client-3.1.3.yml"
+      - "tools/prepare-client-3.1.3.py"
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: client-3.1.3
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout client distribution
+        uses: actions/checkout@v4
+      - name: Checkout verified XML source
+        uses: actions/checkout@v4
+        with:
+          repository: buggywhiletrue/Xml
+          ref: 9fa6cd8604d76a60354c46bf1eabd92af1756159
+          path: _xml
+          persist-credentials: false
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Regenerate and verify localized XML
+        working-directory: _xml
+        shell: pwsh
+        run: |
+          $env:MS2_REPO_ROOT = (Get-Location).Path
+          dotnet run --project WeblateConverter -c Release -- json-to-xml-all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project WeblateConverter -c Release -- verify-all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Apply and verify all custom XML patches
+        working-directory: _xml
+        shell: pwsh
+        run: |
+          python CustomPatches/apply_patches.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python CustomPatches/apply_patches.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Pack XML data
+        working-directory: _xml/Tools
+        shell: pwsh
+        run: |
+          .\MS2Create.exe ../Xml ../ Xml MS2F
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Prepare manifest and verified assets
+        shell: pwsh
+        run: python tools/prepare-client-3.1.3.py
+      - name: Stage XML pair and verified manifest without updating launcher
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item latest.json _release/staged-latest.json
+          Copy-Item manifests/client-3.1.3.json _release/client-3.1.3.json
+          gh release create client-v3.1.3 _release/Data__Xml.m2d _release/Data__Xml.m2h _release/staged-latest.json _release/client-3.1.3.json --repo buggywhiletrue/client --target main --title "Client 3.1.3 - S4 validation" --prerelease --latest=false --notes "XML source 9fa6cd8604d76a60354c46bf1eabd92af1756159. Staged for S4 metadata ingest and validation; launcher stays on 3.1.2 until explicitly promoted."
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
