@@ -33,7 +33,7 @@ GitHub Release의 개별 파일을 직접 내려받거나 수정할 필요는 �
 
 ## 현재 배포 버전
 
-- 클라이언트 버전: `3.0.1`
+- 클라이언트 버전: `3.0.2`
 - 운영체제: Windows
 - 배포 방식: GitHub Release
 - 업데이트 정보: `latest.json`
@@ -75,7 +75,7 @@ The client should be installed and updated through the dedicated launcher. The l
 
 ### Current release
 
-- Client version: `3.0.1`
+- Client version: `3.0.2`
 - Platform: Windows
 - Distribution: GitHub Releases
 - Update metadata: `latest.json`
