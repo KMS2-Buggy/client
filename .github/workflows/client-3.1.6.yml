@@ -44,6 +44,11 @@ jobs:
           needle = '(cur.data?.length ?? 0) + 48'
           assert source.count(needle) == 1
           path.write_text(source.replace(needle, '2 * (cur.data?.length ?? 0) + 128'))
+          path = Path('node_modules/maple2-file/dist/crypto/CryptoManager.js')
+          source = path.read_text()
+          needle = 'cipher.transformBlock(encrypted, 0, size, encrypted, 0);'
+          assert source.count(needle) == 1
+          path.write_text(source.replace(needle, 'cipher.transformBlock(encrypted, 0, sizeCompressed, encrypted, 0);'))
           PY
           node <<'JS'
           const assert = require('node:assert/strict');
