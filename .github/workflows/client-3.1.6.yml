@@ -39,6 +39,7 @@ jobs:
           node <<'JS'
           const assert = require('node:assert/strict');
           const { M2dReader, M2dWriter } = require('maple2-file');
+          const { PackFileEntry } = require('maple2-file/dist/crypto/common/PackFileEntry');
           const baseline = new M2dReader('baseline/Xml.m2d');
           const current = new M2dReader('current/Xml.m2d');
           const korean = entry => /^string\/(kr|kr_latest)\//.test(entry.name);
@@ -56,8 +57,7 @@ jobs:
             if (entry) {
               if (!current.getBytes(entry).getBuffer().equals(bytes)) entry.setData(bytes);
             } else {
-              const added = original.createCopy();
-              added.index = index++;
+              const added = new PackFileEntry(index++, original.hash, name, original.treeName, null, null, false);
               added.setData(bytes);
               output.addEntry(added);
             }
@@ -76,7 +76,9 @@ jobs:
           assert.equal(actual.size, expected.length);
           for(const entry of expected) {
             assert(actual.has(entry.name), entry.name);
-            assert(output.getBytes(actual.get(entry.name)).getBuffer().equals(baseline.getBytes(entry).getBuffer()), entry.name);
+            try {
+              assert(output.getBytes(actual.get(entry.name)).getBuffer().equals(baseline.getBytes(entry).getBuffer()), entry.name);
+            } catch (error) { throw new Error('Korean archive verification failed: ' + entry.name, { cause: error }); }
           }
           const unchanged = current.files.filter(entry => !korean(entry));
           const retained = output.files.filter(entry => !korean(entry));
