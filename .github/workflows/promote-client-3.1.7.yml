@@ -1,0 +1,70 @@
+name: Promote client 3.1.7 after S4 verification
+on:
+  workflow_dispatch:
+    inputs:
+      s4_verified:
+        description: "S4 XML pair installed, metadata ingest completed, server restarted and tested"
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: client-3.1.7
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: inputs.s4_verified == true
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download staged release and verify manifest and assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download client-v3.1.7 --repo buggywhiletrue/client --dir _stage
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $current = Get-Content latest.json -Raw | ConvertFrom-Json
+          if ($current.clientVersion -ne '3.1.6') { throw 'Unexpected current client version' }
+          $manifest = Get-Content _stage/client-3.1.7.json -Raw | ConvertFrom-Json
+          if ($manifest.clientVersion -ne '3.1.7') { throw 'Wrong staged version' }
+          $hashes = @{
+            m2d = 'B64D7ACDEA7625F81479F38B5FA5768F390DAFF7C3A4E1ABCE8C6D50303714E1'
+            m2h = 'FE4718021C763DFA186AB568F72F3D84A7C6C5AD2C0C57D4DABF76ABCCE5A55D'
+          }
+          foreach ($ext in @('m2d','m2h')) {
+            $entry = @($manifest.files | Where-Object { $_.path -eq "Data/Xml.$ext" })
+            if ($entry.Count -ne 1) { throw 'Missing XML manifest entry' }
+            $asset = "_stage/Data__Xml.$ext"
+            if ((Get-FileHash $asset -Algorithm SHA256).Hash -ne $hashes[$ext] -or $entry[0].sha256 -ne $hashes[$ext] -or (Get-Item $asset).Length -ne $entry[0].size) { throw "XML integrity failure: $ext" }
+          }
+          Copy-Item _stage/client-3.1.7.json manifests/client-3.1.7.json
+          $current.clientVersion = '3.1.7'
+          $current.releaseTag = 'client-v3.1.7'
+          $current.releaseUrl = 'https://github.com/buggywhiletrue/client/releases/tag/client-v3.1.7'
+          $current.generatedAtUtc = [DateTime]::UtcNow.ToString('o')
+          $current.manifest.url = 'https://raw.githubusercontent.com/buggywhiletrue/client/main/manifests/client-3.1.7.json'
+          $current.manifest.sha256 = (Get-FileHash manifests/client-3.1.7.json -Algorithm SHA256).Hash
+          $current.manifest.size = (Get-Item manifests/client-3.1.7.json).Length
+          $current | ConvertTo-Json -Depth 8 | Set-Content latest.json -Encoding utf8NoBOM
+      - name: Promote release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit client-v3.1.7 --repo buggywhiletrue/client --prerelease=false --latest --title "Client 3.1.7"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Update launcher manifest
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- latest.json manifests/client-3.1.7.json
+          git commit -m "Publish client 3.1.7 after S4 verification"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
