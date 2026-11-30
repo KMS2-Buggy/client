@@ -1,0 +1,113 @@
+name: Stage client 3.1.7 item policy
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/client-3.1.7.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: client-3.1.7
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Repack item records and verify outfit resources
+        run: |
+          mkdir -p current release
+          gh release download client-v3.1.6 -p 'Data__Xml.m2?' --dir current
+          mv current/Data__Xml.m2d current/Xml.m2d
+          mv current/Data__Xml.m2h current/Xml.m2h
+          echo '142a4cf9070aacee13984227dce24d20655831885aae248719b37bd1ac4b0fa8  current/Xml.m2d' | sha256sum -c
+          echo 'ea7b5c0b27a0c858bd1f06e962b55c9e5509024fa5d662eab8b0cdd998c97850  current/Xml.m2h' | sha256sum -c
+          gh release download client-v3.0.1 -p 'Data__Resource__Model__Item.m2h' -p 'Data__Resource__Image.m2h' --dir current
+          echo '8dcb96f6d36e7893363ccdbbb1b43a385684f9748c94eb1f019441fb029bef43  current/Data__Resource__Model__Item.m2h' | sha256sum -c
+          echo 'f13596b3c4bda55d99cf99db2faa14ba30cba63b2857459f8ccee925c5d90c00  current/Data__Resource__Image.m2h' | sha256sum -c
+          touch current/Data__Resource__Model__Item.m2d current/Data__Resource__Image.m2d
+          npm install --no-save --ignore-scripts maple2-file@1.1.3
+          python3 - <<'PY'
+          from pathlib import Path
+          for file, old, new in [
+              ('M2dWriter.js', '(cur.data?.length ?? 0) + 48', '2 * (cur.data?.length ?? 0) + 128'),
+              ('crypto/CryptoManager.js', 'cipher.transformBlock(encrypted, 0, size, encrypted, 0);', 'cipher.transformBlock(encrypted, 0, sizeCompressed, encrypted, 0);'),
+          ]:
+              path = Path('node_modules/maple2-file/dist') / file
+              text = path.read_text()
+              assert text.count(old) == 1
+              path.write_text(text.replace(old, new))
+          PY
+          NODE_PATH="$PWD/node_modules" node --max-old-space-size=4096 tools/client-3.1.7/policy.cjs current/Xml.m2d current/Data__Resource__Model__Item.m2d current/Data__Resource__Image.m2d release/Data__Xml.m2d
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { M2dReader } = require('maple2-file');
+          const before = new M2dReader('current/Xml.m2d');
+          const after = new M2dReader('release/Data__Xml.m2d');
+          assert.deepEqual(after.files.map(e => e.name), before.files.map(e => e.name));
+          for (const entry of after.files.filter(e => /^item(?:preset)?\//.test(e.name))) {
+            const xml = after.getBytes(entry).getBuffer().toString();
+            const id = entry.name.split('/').pop().split('.')[0];
+            if (['11820359','11820360'].includes(id)) {
+              assert(xml.includes('11820359_c_mtwedding03.nif'), entry.name);
+              assert(!xml.includes('Olympos'), entry.name);
+            }
+            if (entry.name.startsWith('item/') && ['12220044','12220679','12220719'].includes(id)) {
+              assert(xml.includes('item/icon/12220044.png'), entry.name);
+              assert(xml.includes('genderLimit="2"'), entry.name);
+              assert(xml.includes('gender="0"') && xml.includes('gender="1"'), entry.name);
+            }
+          }
+          JS
+      - name: Stage release with manifest
+        run: |
+          python3 <<'PY'
+          import hashlib
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+          
+          version = '3.1.7'
+          tag = f'client-v{version}'
+          repo = 'buggywhiletrue/client'
+          release_url = f'https://github.com/{repo}/releases/tag/{tag}'
+          download = f'https://github.com/{repo}/releases/download/{tag}'
+          release = Path('release')
+          manifest = json.loads(Path('manifests/client-3.1.6.json').read_text(encoding='utf-8-sig'))
+          now = datetime.now(timezone.utc).isoformat()
+          manifest.update(clientVersion=version, releaseTag=tag, generatedAtUtc=now)
+          for extension in ('m2d', 'm2h'):
+              asset = release / f'Data__Xml.{extension}'
+              size = asset.stat().st_size
+              sha = hashlib.file_digest(asset.open('rb'), 'sha256').hexdigest().upper()
+              entry, = (row for row in manifest['files'] if row['path'] == f'Data/Xml.{extension}')
+              entry.update(size=size, sha256=sha, assets=[
+                  dict(name=asset.name, size=size, sha256=sha, url=f'{download}/{asset.name}')
+              ])
+          manifest['totalInstalledBytes'] = sum(row['size'] for row in manifest['files'])
+          manifest['totalDownloadBytes'] = sum(asset['size'] for row in manifest['files'] for asset in row['assets'])
+          manifest_path = Path('manifests') / f'client-{version}.json'
+          manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')
+          manifest_bytes = manifest_path.read_bytes()
+          latest = json.loads(Path('latest.json').read_text(encoding='utf-8-sig'))
+          assert latest['clientVersion'] == '3.1.6'
+          latest.update(clientVersion=version, releaseTag=tag, releaseUrl=release_url, generatedAtUtc=now, manifest={
+              'url': f'https://raw.githubusercontent.com/{repo}/main/{manifest_path.as_posix()}',
+              'size': len(manifest_bytes),
+              'sha256': hashlib.sha256(manifest_bytes).hexdigest().upper(),
+          })
+          Path('latest.json').write_text(json.dumps(latest, indent=2)+'\n', encoding='utf-8')
+          PY
+          if ! gh release view client-v3.1.7 >/dev/null 2>&1; then
+            gh release create client-v3.1.7 --target "$GITHUB_SHA" --title 'Client 3.1.7' --notes 'Wedding balloon and Heart Suspender icon fixes; item policy changes. Requires matching server update for existing items.' --draft
+          fi
+          gh release upload client-v3.1.7 release/Data__Xml.m2d release/Data__Xml.m2h manifests/client-3.1.7.json --clobber
+          gh release edit client-v3.1.7 --draft=false --prerelease --latest=false
