@@ -48,19 +48,14 @@ jobs:
           assert(strings.has('string/kr/npcname.xml'));
           const output = M2dWriter.fromReader(current);
           output.filePath = 'release/Data__Xml.m2d';
-          output.files = output.files.filter(entry => !korean(entry) || strings.has(entry.name));
-          const existing = new Map(output.files.map(entry => [entry.name, entry]));
+          output.files = output.files.filter(entry => !korean(entry));
+          
           let index = current.files.length + 1;
           for (const [name, original] of strings) {
             const bytes = baseline.getBytes(original).getBuffer();
-            const entry = existing.get(name);
-            if (entry) {
-              if (!current.getBytes(entry).getBuffer().equals(bytes)) entry.setData(bytes);
-            } else {
-              const added = new PackFileEntry(index++, original.hash, name, original.treeName, null, null, false);
-              added.setData(bytes);
-              output.addEntry(added);
-            }
+            const added = new PackFileEntry(index++, original.hash, name, original.treeName, null, null, false);
+            added.setData(bytes);
+            output.addEntry(added);
           }
           output.save();
           JS
