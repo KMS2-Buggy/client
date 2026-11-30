@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "clientVersion": "3.1.4",
-  "releaseTag": "client-v3.1.4",
+  "clientVersion": "3.1.5",
+  "releaseTag": "client-v3.1.5",
   "manifest": {
-    "url": "https://raw.githubusercontent.com/buggywhiletrue/client/main/manifests/client-3.1.4.json",
+    "url": "https://raw.githubusercontent.com/buggywhiletrue/client/main/manifests/client-3.1.5.json",
     "size": 252977,
-    "sha256": "05ECDE5B8B74F5A6B4C8C78BC833024968A6A04FB6FC45D3BF4406F6E32BBB2F"
+    "sha256": "E4543AF4255A22A9E68BCBCE37780ACE39213730F0A8AF9D2109A00E1AD6CF28"
   },
-  "releaseUrl": "https://github.com/buggywhiletrue/client/releases/tag/client-v3.1.4",
-  "generatedAtUtc": "2026-11-29T17:26:23.288801+00:00"
+  "releaseUrl": "https://github.com/buggywhiletrue/client/releases/tag/client-v3.1.5",
+  "generatedAtUtc": "2026-11-30T00:28:45.134249+00:00"
 }
