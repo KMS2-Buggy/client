@@ -1,0 +1,139 @@
+name: Publish client 3.1.6 Korean string rollback
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/client-3.1.6.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: client-3.1.6
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Restore and verify Korean string tables
+        run: |
+          mkdir -p baseline current release
+          gh release download client-v3.0.1 -p 'Data__Xml.m2?' --dir baseline
+          mv baseline/Data__Xml.m2d baseline/Xml.m2d
+          echo '2df0b2e411da0d0336709e0dec1d4a40438c5ed55af48e3f86d896bdbee0805d  baseline/Xml.m2d' | sha256sum -c
+          mv baseline/Data__Xml.m2h baseline/Xml.m2h
+          echo '96e5cb47fb8481afc5b4212a0398374132e854a29db5ae205a4e1c7647c6cd34  baseline/Xml.m2h' | sha256sum -c
+          gh release download client-v3.1.5 -p 'Data__Xml.m2?' --dir current
+          mv current/Data__Xml.m2d current/Xml.m2d
+          echo 'c6fe0cfb33c95bfd8736276c0ba091c7c1f5ddf0f2c39f4a7e1d5e5df22dbc4c  current/Xml.m2d' | sha256sum -c
+          mv current/Data__Xml.m2h current/Xml.m2h
+          echo '3a1030a839cc84cbe59fcb9c739691ff30e2ef78c529830d902d60eb6a7efb97  current/Xml.m2h' | sha256sum -c
+          npm install --no-save --ignore-scripts maple2-file@1.1.3
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { M2dReader, M2dWriter } = require('maple2-file');
+          const baseline = new M2dReader('baseline/Xml.m2d');
+          const current = new M2dReader('current/Xml.m2d');
+          const korean = entry => /^string\/(kr|kr_latest)\//.test(entry.name);
+          const strings = new Map(baseline.files.filter(korean).map(entry => [entry.name, entry]));
+          assert(strings.has('string/kr/npctitle.xml'));
+          assert(strings.has('string/kr/npcname.xml'));
+          const output = M2dWriter.fromReader(current);
+          output.filePath = 'release/Data__Xml.m2d';
+          output.files = output.files.filter(entry => !korean(entry) || strings.has(entry.name));
+          const existing = new Map(output.files.map(entry => [entry.name, entry]));
+          let index = current.files.length + 1;
+          for (const [name, original] of strings) {
+            const bytes = baseline.getBytes(original).getBuffer();
+            const entry = existing.get(name);
+            if (entry) {
+              if (!current.getBytes(entry).getBuffer().equals(bytes)) entry.setData(bytes);
+            } else {
+              const added = original.createCopy();
+              added.index = index++;
+              added.setData(bytes);
+              output.addEntry(added);
+            }
+          }
+          output.save();
+          JS
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { M2dReader } = require('maple2-file');
+          const baseline = new M2dReader('baseline/Xml.m2d');
+          const current = new M2dReader('current/Xml.m2d');
+          const output = new M2dReader('release/Data__Xml.m2d');
+          const korean = entry => /^string\/(kr|kr_latest)\//.test(entry.name);
+          const expected = baseline.files.filter(korean);
+          const actual = new Map(output.files.filter(korean).map(entry => [entry.name, entry]));
+          assert.equal(actual.size, expected.length);
+          for(const entry of expected) {
+            assert(actual.has(entry.name), entry.name);
+            assert(output.getBytes(actual.get(entry.name)).getBuffer().equals(baseline.getBytes(entry).getBuffer()), entry.name);
+          }
+          const unchanged = current.files.filter(entry => !korean(entry));
+          const retained = output.files.filter(entry => !korean(entry));
+          assert.deepEqual(retained.map(entry => entry.name), unchanged.map(entry => entry.name));
+          for (let i = 0; i < unchanged.length; i++) {
+            const original = unchanged[i];
+            const entry = retained[i];
+            assert(output.getBytes(entry).getBuffer().equals(current.getBytes(original).getBuffer()), entry.name);
+          }
+          console.log('Verified Korean files:', actual.size, 'and unchanged records:', unchanged.length);
+          JS
+      - name: Publish release and launcher manifest
+        run: |
+          python3 <<'PY'
+          import hashlib
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+          
+          version = '3.1.6'
+          tag = f'client-v{version}'
+          repo = 'buggywhiletrue/client'
+          release_url = f'https://github.com/{repo}/releases/tag/{tag}'
+          download = f'https://github.com/{repo}/releases/download/{tag}'
+          release = Path('release')
+          manifest = json.loads(Path('manifests/client-3.1.5.json').read_text(encoding='utf-8-sig'))
+          now = datetime.now(timezone.utc).isoformat()
+          manifest.update(clientVersion=version, releaseTag=tag, generatedAtUtc=now)
+          for extension in ('m2d', 'm2h'):
+              asset = release / f'Data__Xml.{extension}'
+              size = asset.stat().st_size
+              sha = hashlib.file_digest(asset.open('rb'), 'sha256').hexdigest().upper()
+              entry, = (row for row in manifest['files'] if row['path'] == f'Data/Xml.{extension}')
+              entry.update(size=size, sha256=sha, assets=[
+                  dict(name=asset.name, size=size, sha256=sha, url=f'{download}/{asset.name}')
+              ])
+          manifest['totalInstalledBytes'] = sum(row['size'] for row in manifest['files'])
+          manifest['totalDownloadBytes'] = sum(asset['size'] for row in manifest['files'] for asset in row['assets'])
+          manifest_path = Path('manifests') / f'client-{version}.json'
+          manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')
+          manifest_bytes = manifest_path.read_bytes()
+          latest = json.loads(Path('latest.json').read_text(encoding='utf-8-sig'))
+          assert latest['clientVersion'] == '3.1.5'
+          latest.update(clientVersion=version, releaseTag=tag, releaseUrl=release_url, generatedAtUtc=now, manifest={
+              'url': f'https://raw.githubusercontent.com/{repo}/main/{manifest_path.as_posix()}',
+              'size': len(manifest_bytes),
+              'sha256': hashlib.sha256(manifest_bytes).hexdigest().upper(),
+          })
+          Path('latest.json').write_text(json.dumps(latest, indent=2)+'\n', encoding='utf-8')
+          PY
+          if ! gh release view client-v3.1.6 >/dev/null 2>&1; then
+            gh release create client-v3.1.6 --target "$GITHUB_SHA" --title 'Client 3.1.6' --notes 'Restores the Korean string tables from version 3.0.1 while retaining 3.1.5 item definitions and previews.' --draft
+          fi
+          gh release upload client-v3.1.6 release/Data__Xml.m2d release/Data__Xml.m2h manifests/client-3.1.6.json --clobber
+          gh release edit client-v3.1.6 --draft=false --latest
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add latest.json manifests/client-3.1.6.json
+          git commit -m 'Publish client 3.1.6 launcher manifest'
+          git push origin HEAD:main
