@@ -1,0 +1,42 @@
+name: Stage client 3.2.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stage-client-3.2.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: client-3.2.0
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate 3.1.7 inputs and stage 3.2.0
+        run: |
+          mkdir release
+          gh release download client-v3.1.7 -p 'Data__Xml.m2?' --dir release
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          latest = json.loads(Path('latest.json').read_bytes())
+          assert latest['clientVersion'] == '3.1.7'
+          source = Path('manifests/client-3.1.7.json').read_bytes()
+          assert len(source) == latest['manifest']['size']
+          assert hashlib.sha256(source).hexdigest().lower() == latest['manifest']['sha256'].lower()
+          manifest = json.loads(source)
+          manifest.update(clientVersion='3.2.0', releaseTag='client-v3.2.0', repository='KMS2-Buggy/client')
+          for ext in ('m2d', 'm2h'):
+              entry, = (row for row in manifest['files'] if row['path'] == f'Data/Xml.{ext}')
+              asset = Path('release') / f'Data__Xml.{ext}'
+              with asset.open('rb') as stream:
+                  digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+              assert digest.lower() == entry['sha256'].lower() and asset.stat().st_size == entry['size']
+          Path('release/client-3.2.0.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+          PY
+          if ! gh release view client-v3.2.0 >/dev/null 2>&1; then
+            gh release create client-v3.2.0 --target "$GITHUB_SHA" --title 'Client 3.2.0' --notes 'Verified 3.1.7 assets carried forward for the KMS2-Buggy repository migration.' --draft
+          fi
+          gh release upload client-v3.2.0 release/client-3.2.0.json --clobber
