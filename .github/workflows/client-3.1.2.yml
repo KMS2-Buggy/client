@@ -1,10 +1,5 @@
 name: Publish client 3.1.2 hair XML
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/client-3.1.2.yml"
-      - "tools/prepare-client-3.1.2.py"
   workflow_dispatch: {}
 permissions:
   contents: write
@@ -20,7 +15,7 @@ jobs:
       - name: Checkout verified XML source
         uses: actions/checkout@v4
         with:
-          repository: buggywhiletrue/Xml
+          repository: KMS2-Buggy/Xml
           ref: c24b9e8961127eba7fc2c01dd731735d5c8bbbdf
           path: _xml
           persist-credentials: false
