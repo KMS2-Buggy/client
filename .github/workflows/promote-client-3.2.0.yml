@@ -1,0 +1,68 @@
+name: Promote client 3.2.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/promote-client-3.2.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: client-3.2.0
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify published manifest and prepare launcher pointer
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/KMS2-Buggy/client/releases/download/client-v3.2.0/client-3.2.0.json \
+            --output "$stage/client-3.2.0.json"
+          python3 - "$stage/client-3.2.0.json" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          pointer = Path('latest.json')
+          current = json.loads(pointer.read_bytes())
+          assert current['clientVersion'] in ('3.1.7', '3.2.0'), 'Unexpected live version'
+          previous = Path('manifests/client-3.1.7.json').read_bytes()
+          if current['clientVersion'] == '3.1.7':
+              assert len(previous) == current['manifest']['size']
+              assert hashlib.sha256(previous).hexdigest().lower() == current['manifest']['sha256'].lower()
+
+          published = Path(sys.argv[1]).read_bytes()
+          expected = json.loads(previous)
+          expected.update(clientVersion='3.2.0', releaseTag='client-v3.2.0', repository='KMS2-Buggy/client')
+          assert json.loads(published) == expected, 'Published manifest does not match verified 3.1.7 files'
+          destination = Path('manifests/client-3.2.0.json')
+          destination.write_bytes(published)
+          manifest = {
+              'url': 'https://raw.githubusercontent.com/KMS2-Buggy/client/main/manifests/client-3.2.0.json',
+              'size': len(published),
+              'sha256': hashlib.sha256(published).hexdigest().upper(),
+          }
+          if current['clientVersion'] == '3.2.0':
+              assert current['manifest'] == manifest
+          else:
+              current.update(
+                  clientVersion='3.2.0', releaseTag='client-v3.2.0', manifest=manifest,
+                  releaseUrl='https://github.com/KMS2-Buggy/client/releases/tag/client-v3.2.0',
+                  generatedAtUtc=datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+              )
+              pointer.write_text(json.dumps(current, indent=2) + '\n', encoding='utf-8')
+          PY
+      - name: Activate client 3.2.0
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- latest.json manifests/client-3.2.0.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Activate client 3.2.0 launcher updates'
+          git push origin HEAD:main
