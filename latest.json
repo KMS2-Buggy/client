@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "clientVersion": "3.1.7",
-  "releaseTag": "client-v3.1.7",
+  "clientVersion": "3.2.0",
+  "releaseTag": "client-v3.2.0",
   "manifest": {
-    "url": "https://raw.githubusercontent.com/buggywhiletrue/client/main/manifests/client-3.1.7.json",
-    "size": 252977,
-    "sha256": "FCE69EA39945C1E8FF087AD2DBF9B92D7EE528B2F688406A8CFEE54491C775C3"
+    "url": "https://raw.githubusercontent.com/KMS2-Buggy/client/main/manifests/client-3.2.0.json",
+    "size": 252973,
+    "sha256": "4A2613C8EBDD363D18585421D08FF624C23419D6B85EF14D94D73A66D11B5866"
   },
-  "releaseUrl": "https://github.com/buggywhiletrue/client/releases/tag/client-v3.1.7",
-  "generatedAtUtc": "2026-11-30T01:53:00.7996707Z"
+  "releaseUrl": "https://github.com/KMS2-Buggy/client/releases/tag/client-v3.2.0",
+  "generatedAtUtc": "2026-12-02T04:54:58.267260Z"
 }
