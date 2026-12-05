@@ -5,7 +5,7 @@
   "manifest": {
     "url": "https://raw.githubusercontent.com/KMS2-Buggy/client/main/manifests/client-3.2.1.json",
     "size": 252957,
-    "sha256": "AC7015D0B3B92400D142DE7FFA8E2364FAC3FFFDD F308728997888E139F62E81"
+    "sha256": "ac7015d0b3b92400d142de7ffa8e2364fac3fffddf308728997888e139f62e81"
   },
   "releaseUrl": "https://github.com/KMS2-Buggy/client/releases/tag/client-v3.2.1",
   "generatedAtUtc": "2026-12-05T12:19:00.987Z"
